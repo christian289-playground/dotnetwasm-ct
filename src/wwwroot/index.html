@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="산업 부품 모형을 가상 X선으로 촬영하고 단면을 복원하는 교육용 실험실입니다.">
+  <title>3D CT 촬영 시뮬레이터 · WASM Lab</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./lab.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="preload" id="webassembly">
+  <script type="importmap"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-lab="ct">
+  <header id="topbar">
+    <div class="bar-content">
+      <a class="brand" href="https://christian289-playground.github.io/dotnetwasm-toy/" aria-label="WASM Lab 홈"><img src="./icon.svg" width="32" height="32" alt="">WASM Lab</a>
+      <a class="source" href="https://github.com/christian289-playground/dotnetwasm-ct" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div><h1>3D CT 촬영 시뮬레이터</h1><p>부품 속에 결함을 심고, 돌려 가며 찍은 투영만으로 다시 찾아보세요.</p></div>
+      <span id="status" role="status">불러오는 중…</span>
+    </div>
+
+    <section class="bench" aria-label="촬영실">
+      <div class="panel stage">
+        <div class="view" id="view" tabindex="0" role="application" aria-label="3D 촬영 장치. 끌어서 돌리고, 화살표 키로도 돌릴 수 있습니다."><canvas id="scene"></canvas></div>
+        <div class="segments" id="modes" role="group" aria-label="보기 방식">
+          <button type="button" data-mode="xray" aria-pressed="true">투시</button><button type="button" data-mode="solid" aria-pressed="false">외형</button><button type="button" data-mode="recon" aria-pressed="false">복원 입체</button>
+        </div>
+        <button type="button" class="icon" id="camera" title="시점 초기화" aria-label="시점 초기화">⟲</button>
+        <label class="level" id="level-box" hidden>경계 밝기 <input type="range" id="level" min="10" max="80" value="35"><output id="level-out">35%</output></label>
+        <div class="console">
+          <button type="button" class="primary" id="run">촬영 시작</button>
+          <button type="button" id="restart">처음부터</button>
+          <div class="progress"><div><strong id="progress-text">준비 중</strong><span class="mono" id="angle">0.0°</span></div><progress id="progress" max="1" value="0" aria-label="촬영 진행"></progress></div>
+        </div>
+      </div>
+
+      <div class="panel setup">
+        <fieldset>
+          <legend>시편</legend>
+          <div class="choices" id="specimens"></div>
+          <p class="hint" id="specimen-info"></p>
+        </fieldset>
+        <fieldset>
+          <legend>숨긴 결함</legend>
+          <div class="toolbar" id="defects"></div>
+          <div class="toolbar add"><select id="defect-type" aria-label="추가할 결함 모양"></select><button type="button" id="defect-add">추가</button><button type="button" id="defect-remove">삭제</button></div>
+          <div id="defect-form">
+            <div class="fields" id="defect-fields"></div>
+            <label class="line">채움 <select id="defect-fill"><option value="air">공기 (빈 구멍)</option><option value="tungsten">텅스텐 이물</option></select></label>
+          </div>
+          <p class="hint" id="defect-info" role="status"></p>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="panel settings" aria-label="촬영 조건">
+      <label><span>각도 범위 <output id="range-out"></output></span><input type="range" id="range" min="30" max="180" step="5" value="180"></label>
+      <label><span>촬영 장수 <output id="views-out"></output></span><input type="range" id="views" min="6" max="360" step="6" value="180"></label>
+      <label><span>광자 수</span><select id="photons"><option value="0">무한 (잡음 없음)</option><option value="100000">100,000개/픽셀</option><option value="10000">10,000개/픽셀</option><option value="1000">1,000개/픽셀</option></select></label>
+      <label><span>복원 필터</span><select id="filter"><option value="ramp">램프 (Ram-Lak)</option><option value="shepp">셰프-로건</option><option value="hann">한 (부드럽게)</option><option value="none">없음 (단순 역투영)</option></select></label>
+      <label><span>단면 해상도</span><select id="size"><option value="96">96 × 96</option><option value="128" selected>128 × 128</option><option value="192">192 × 192</option></select></label>
+    </section>
+
+    <section class="results" aria-label="복원 결과">
+      <div class="slicer">
+        <h2>단면 비교</h2>
+        <label>높이 <input type="range" id="slice" min="0" max="63" value="32"><output class="mono" id="slice-out"></output></label>
+        <button type="button" id="save">PNG 저장</button>
+      </div>
+      <div class="films">
+        <figure class="panel"><div class="frame"><canvas id="sinogram" role="img" aria-label="시노그램"></canvas></div><figcaption><strong>시노그램</strong><span>가로 검출기, 세로 촬영 각도</span></figcaption></figure>
+        <figure class="panel"><div class="frame"><canvas id="truth" role="img" aria-label="원본 단면. 누르면 선택한 결함을 옮깁니다."></canvas><i id="marker" hidden></i></div><figcaption><strong>원본</strong><span>눌러서 결함 옮기기</span></figcaption></figure>
+        <figure class="panel"><div class="frame"><canvas id="recon" role="img" aria-label="복원 단면"></canvas><p id="empty">촬영하면 단면이 나타납니다</p></div><figcaption><strong>복원</strong><span>투영만으로 계산</span></figcaption></figure>
+        <figure class="panel"><div class="frame"><canvas id="error" role="img" aria-label="오차 지도"></canvas></div><figcaption><strong>오차</strong><span><i class="over"></i>과대 <i class="under"></i>과소</span></figcaption></figure>
+      </div>
+      <dl class="stats">
+        <div><dt>이 단면 오차 (RMSE)</dt><dd id="slice-rmse">–</dd></div>
+        <div><dt>전체 오차 (RMSE)</dt><dd id="rmse">–</dd></div>
+        <div><dt>신호 대 오차 (PSNR)</dt><dd id="psnr">–</dd></div>
+        <div><dt>결함 대비 회복</dt><dd id="recovery">–</dd></div>
+      </dl>
+      <p class="hint" id="advice" role="status"></p>
+    </section>
+
+    <section class="notes">
+      <div><h2>사용법</h2><ol><li>시편을 고르고 결함을 넣거나 옮깁니다.</li><li>촬영하면 부품이 돌면서 투영과 복원이 한 장씩 쌓입니다.</li><li>장수나 각도 범위를 줄여 어떤 결함부터 사라지는지 비교합니다.</li></ol><p class="hint"><kbd>Space</kbd> 촬영·일시정지 <kbd>[</kbd> <kbd>]</kbd> 단면 이동</p></div>
+      <div><h2>가정한 감쇠 계수</h2><table><tbody id="materials"></tbody></table><p class="hint">약 200 keV 단색 X선을 가정해 반올림한 값(cm⁻¹)입니다. 모형에는 실측 X선 물성이 없습니다.</p></div>
+      <div><h2>한계</h2><p id="resolution"></p><p>평행 X선만 계산하며 산란, 빔 경화, 초점 흐림은 없습니다. 투영과 복원이 같은 복셀 격자를 써서 실제 장비보다 결과가 좋게 나옵니다.</p><p><strong>비의료 교육용입니다.</strong> 인체·임상 용도나 실제 부품의 합격 판정에 쓸 수 없습니다.</p></div>
+    </section>
+  </main>
+  <footer class="credits">
+    <span id="runtime"></span>
+    <span>모델: <a href="https://huggingface.co/datasets/nvidia/simready-assets">NVIDIA SimReady</a> · <a href="https://huggingface.co/datasets/codepawl/simready-glb">codepawl GLB 변환본</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · <a href="./credits.txt">모형 출처</a> · <a href="./licenses.txt">소프트웨어 라이선스</a></span>
+  </footer>
+</body>
+</html>
