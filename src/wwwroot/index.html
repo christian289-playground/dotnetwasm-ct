@@ -21,7 +21,7 @@
   </header>
   <main>
     <div class="intro">
-      <div><h1>3D CT 촬영 시뮬레이터</h1><p>부품 속에 결함을 심고, 돌려 가며 찍은 투영만으로 다시 찾아보세요.</p></div>
+      <div><h1>3D CT 촬영 시뮬레이터</h1><p>부품 속에 결함을 심고, 돌려 가며 찍은 투영만으로 다시 찾아보세요. <a class="jump" href="#dev-notes">개발 노트</a></p></div>
       <span id="status" role="status">불러오는 중…</span>
     </div>
 
@@ -93,6 +93,115 @@
       <div><h2>가정한 감쇠 계수</h2><table><tbody id="materials"></tbody></table><p class="hint">약 200 keV 단색 X선을 가정해 반올림한 값(cm⁻¹)입니다. 모형에는 실측 X선 물성이 없습니다.</p></div>
       <div><h2>한계</h2><p id="resolution"></p><p>평행 X선만 계산하며 산란, 빔 경화, 초점 흐림은 없습니다. 투영과 복원이 같은 복셀 격자를 써서 실제 장비보다 결과가 좋게 나옵니다.</p><p><strong>비의료 교육용입니다.</strong> 인체·임상 용도나 실제 부품의 합격 판정에 쓸 수 없습니다.</p></div>
     </section>
+    <article class="devnotes" id="dev-notes" aria-labelledby="dev-notes-title">
+      <header>
+        <h2 id="dev-notes-title">개발 노트</h2>
+        <p>촬영 장치와 부품은 <strong>Three.js 0.188과 WebGL 2</strong>로 그립니다. X선 투영과 단면 복원은 <strong>.NET 11 WebAssembly에서 실행되는 C#</strong>이 계산합니다. GitHub Pages에서 프로그램과 모형을 내려받은 뒤에는 모든 계산이 브라우저 안에서 끝납니다.</p>
+      </header>
+
+      <ol class="flow" aria-label="데이터가 흐르는 순서">
+        <li><b>모형 준비</b><span>SimReady GLB와 Sculta 절삭 형상</span><em>Three.js · Sculta WASM</em></li>
+        <li><b>복셀화</b><span>삼각형을 감쇠 계수 격자로</span><em>C# Voxelizer</em></li>
+        <li><b>투영</b><span>각도마다 X선 선적분</span><em>C# Scanner</em></li>
+        <li><b>복원</b><span>필터를 거쳐 역투영</span><em>C# Scanner</em></li>
+        <li><b>표시</b><span>단면은 2D 캔버스, 입체는 GPU</span><em>Canvas · WebGL 2</em></li>
+      </ol>
+
+      <section>
+        <h3>3D 렌더링</h3>
+        <div>
+          <p>Sculta로 회전판의 구멍을 뚫고 검출기 틀과 기어를 만듭니다. Three.js는 이 삼각형 모형에 금속 재질, 스포트라이트 그림자, 보라색 역광과 실내 환경 반사를 더합니다. 밝은 반사는 ACES 톤 매핑으로 화면에 맞추고, 장면이나 시점이 바뀔 때만 다시 그립니다.</p>
+          <dl>
+            <dt>투시</dt><dd>셰이더가 시선에 비스듬한 면의 윤곽을 강조합니다. 주황색은 결함을 넣을 형상입니다. 이 화면은 위치를 잡기 위한 미리보기이고, X선 계산 결과는 오른쪽 검출기에 나타납니다.</dd>
+            <dt>외형</dt><dd>SimReady GLB의 재질과 질감으로 원래 부품을 보여 줍니다. 앰풀의 유리와 액체는 안쪽도 보이도록 투명도를 조정했습니다. 결함은 아래의 복셀 격자에만 적용하므로 원본 모형은 변하지 않습니다.</dd>
+            <dt>복원 입체</dt><dd>복원한 값을 3D 텍스처에 담고, 셰이더가 픽셀마다 광선을 따라가며 ‘경계 밝기’를 처음 넘는 곳을 찾습니다. 그 구간을 다섯 번 반으로 나눠 표면 위치를 좁히고, 주변 값의 기울기로 음영을 계산합니다. 높이 슬라이더를 움직이면 그 위가 잘려 내부가 드러납니다.</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section>
+        <h3>모형을 복셀로</h3>
+        <div>
+          <p>복셀은 부피를 가진 격자 한 칸입니다. 가로와 세로가 각각 128칸인 단면을 64층 쌓으면 1,048,576개의 복셀이 됩니다. 각 열에 수직선 네 개를 통과시켜 삼각형과 만나는 높이를 구하고, 면의 방향으로 부품 안팎을 구분합니다. 경계에 걸친 칸은 재질이 차지하는 비율만큼만 채웁니다.</p>
+          <p>결함은 Sculta가 만든 닫힌 형상을 같은 방법으로 복셀화한 뒤 부품이 있는 곳에만 적용합니다. 부품 밖의 공기는 바뀌지 않습니다.</p>
+        </div>
+      </section>
+
+      <section>
+        <h3>투영과 복원</h3>
+        <div>
+          <p class="formula"><span>p = ∫ μ ds</span><span>I = I₀ · e<sup>−p</sup></span></p>
+          <p>광선이 각 재질을 통과한 길이에 감쇠 계수 μ를 곱해서 더한 값이 투영 p입니다. Joseph 방식으로 광선의 주축을 따라 한 칸씩 가며 이웃한 두 값을 보간합니다. 입사 광자 수 I₀를 정하면 검출기에 도달할 평균 광자 수 I를 구하고, 광자 수의 변동을 정규분포로 근사한 뒤 다시 투영값으로 바꿉니다.</p>
+          <p>검출기 한 줄을 촬영 각도 순으로 쌓으면 시노그램이 됩니다. 평행 빔에서는 180°를 더 돌려도 같은 경로를 반대 방향으로 읽으므로 반 바퀴만 찍습니다. 180°에 180장을 선택하면 0°부터 179°까지 1° 간격입니다.</p>
+          <p>역투영은 각 검출기 값을 광선이 지나온 길에 되돌려 더하는 과정입니다. 그대로 더하면 경계가 흐려져서 램프 필터로 낮은 공간 주파수보다 높은 주파수에 더 큰 가중치를 줍니다. 셰프-로건과 한 필터는 고주파 잡음을 줄이는 대신 가는 틈도 부드럽게 만듭니다. ‘없음’은 투영에서 추정한 감쇠량의 합에 맞춰 밝기만 조정합니다.</p>
+        </div>
+      </section>
+
+      <section>
+        <h3>실험으로 확인하기</h3>
+        <div>
+          <p><strong>Sculta 분해능 블록</strong>에는 지름 0.5~8 mm의 구멍이 있습니다. 범위 180°, 램프 필터, 잡음 없음으로 180장을 찍고, 같은 높이에서 장수만 12장으로 줄여 다시 찍어 보세요. 원본은 그대로인데 복원 영상에는 줄무늬가 생깁니다. 작은 구멍이 어디까지 구분되는지 비교해 보세요.</p>
+          <dl>
+            <dt>단면·전체 오차 (RMSE)</dt><dd>원형 촬영 영역 안에서 원본과 복원값의 차이를 제곱해 평균을 내고 제곱근을 구합니다. 단면 오차는 선택한 높이만, 전체 오차는 64개 단면을 모두 사용합니다. 작을수록 원본에 가깝습니다.</dd>
+            <dt>신호 대 오차 (PSNR)</dt><dd>원본의 최대 감쇠 계수를 전체 RMSE로 나눈 뒤 상용로그를 취해 20을 곱합니다. 같은 시편이라면 값이 클수록 오차가 작습니다.</dd>
+            <dt>결함 대비 회복</dt><dd>결함을 넣기 전과 비교해 감쇠 계수가 얼마나 바뀌었는지 원본과 복원에서 비교합니다. 작은 결함은 전체 오차에 묻힐 수 있어 따로 봅니다. 100%를 넘으면 변화가 과장된 것이지 검출 확률이 높다는 뜻은 아닙니다.</dd>
+          </dl>
+          <a class="jump" href="#specimens">시편 선택으로 돌아가기</a>
+        </div>
+      </section>
+
+      <section>
+        <h3>속도를 위한 선택</h3>
+        <div>
+          <ul>
+            <li>높이 방향 64칸을 메모리에 연달아 두어, 한 광선을 계산할 때 64개 단면을 SIMD로 네 개씩 함께 처리합니다.</li>
+            <li>Blazor 없이 JavaScript에서 <code>JSExport</code>로 공개한 C# 함수를 호출합니다. 픽셀마다 함수를 부르는 대신 C#이 고정한 버퍼의 주소를 받아 WebAssembly 메모리를 직접 읽습니다.</li>
+            <li>한 번에 모든 각도를 계산하지 않습니다. 촬영 중에는 한 장을 처리할 때마다 남은 시간을 확인하고, 약 90 ms가 지나면 다음 장은 다음 화면 갱신 때 계산합니다.</li>
+            <li>필터만 바꾸면 저장된 투영으로 복원만 다시 합니다.</li>
+          </ul>
+          <p>GitHub Pages는 공유 메모리에 필요한 헤더를 설정할 수 없어 .NET은 단일 스레드로 실행합니다.</p>
+        </div>
+      </section>
+
+      <section>
+        <h3>만들면서 고친 문제</h3>
+        <div>
+          <dl>
+            <dt>부풀려진 결함 부피</dt><dd>경계에 걸친 칸을 꽉 찬 재질로 세어, 검사용 원기둥의 절삭 부피가 이론값 412mm³ 대신 474mm³로 나왔습니다. 칸마다 재질이 찬 비율을 따로 저장해 바로잡았습니다.</dd>
+            <dt>하얗게 타 버린 투시</dt><dd>빛을 더하는 합성으로는 베어링의 겹친 면이 모두 흰색이 됐습니다. 일반 투명 합성으로 바꿔 안쪽 윤곽을 살렸습니다.</dd>
+            <dt>스크롤과 겹친 터치</dt><dd>휴대전화에서 화면을 내리다가 결함이 옮겨질 수 있어, 터치는 손을 뗐을 때만 이동으로 처리합니다.</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section>
+        <h3>검증</h3>
+        <div>
+          <p>배포할 때마다 실제 브라우저에서 다음을 검사하고, 하나라도 실패하면 공개하지 않습니다.</p>
+          <ul>
+            <li>원기둥의 부피, 중심을 지나는 선적분, 복원된 감쇠 계수가 이론값과 맞는지</li>
+            <li>결함을 옮기면 원본과 시노그램이 함께 달라지는지</li>
+            <li>장수, 각도 범위, 광자 수를 줄이거나 필터를 끄면 오차가 커지는지</li>
+            <li>일시정지했다가 이어서 찍어도 같은 결과가 나오는지</li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <h3>소스 안내</h3>
+        <div>
+          <ul class="files">
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/src/Voxelizer.cs">src/Voxelizer.cs</a><span>삼각형 복셀화</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/src/Scanner.cs">src/Scanner.cs</a><span>투영, 필터, 역투영, 오차</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/stage.js">web/stage.js</a><span>3D 장치와 셰이더</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/specimens.js">web/specimens.js</a><span>시편, 감쇠 계수, Sculta 코드</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/lab.js">web/lab.js</a><span>.NET과 Sculta 초기화, GLB 로딩</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/app.js">web/app.js</a><span>화면 흐름과 조작</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/scripts/smoke.mjs">scripts/smoke.mjs</a><span>자동 검사</span></li>
+          </ul>
+        </div>
+      </section>
+    </article>
   </main>
   <footer class="credits">
     <span id="runtime"></span>
