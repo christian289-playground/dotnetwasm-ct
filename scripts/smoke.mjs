@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { verify } from './browser.mjs';
+import { compareRenderers } from './renderers.mjs';
 
 await verify(async (page, checkPage) => {
   const number = async id => parseFloat(await page.textContent(id));
@@ -63,6 +64,7 @@ await verify(async (page, checkPage) => {
   await page.reload();
   await checkPage();
   await finished();
+  await compareRenderers(page, '.view');
   const base = { rmse: await number('#rmse'), psnr: await number('#psnr'), recovery: await number('#recovery') };
   assert.ok(base.psnr > 18 && base.recovery > 70 && base.recovery < 130, JSON.stringify(base));
   assert.ok((await pixels('#recon')).light > 300);
