@@ -96,7 +96,7 @@
     <article class="devnotes" id="dev-notes" aria-labelledby="dev-notes-title">
       <header>
         <h2 id="dev-notes-title">개발 노트</h2>
-        <p>촬영 장치와 부품은 <strong>Three.js 0.188과 WebGL 2</strong>로 그립니다. X선 투영과 단면 복원은 <strong>.NET 11 WebAssembly에서 실행되는 C#</strong>이 계산합니다. GitHub Pages에서 프로그램과 모형을 내려받은 뒤에는 모든 계산이 브라우저 안에서 끝납니다.</p>
+        <p>촬영 장치와 부품은 <strong>Three.js 0.188과 WebGL 2</strong>로 그리며, 제목 옆에서 <strong>Silk.NET</strong>을 고르면 C#이 그립니다. X선 투영과 단면 복원은 <strong>.NET 11 WebAssembly에서 실행되는 C#</strong>이 계산합니다. GitHub Pages에서 프로그램과 모형을 내려받은 뒤에는 모든 계산이 브라우저 안에서 끝납니다.</p>
       </header>
 
       <ol class="flow" aria-label="데이터가 흐르는 순서">
@@ -110,12 +110,20 @@
       <section>
         <h3>3D 렌더링</h3>
         <div>
-          <p>Sculta로 회전판의 구멍을 뚫고 검출기 틀과 기어를 만듭니다. Three.js는 이 삼각형 모형에 금속 재질, 스포트라이트 그림자, 보라색 역광과 실내 환경 반사를 더합니다. 밝은 반사는 ACES 톤 매핑으로 화면에 맞추고, 장면이나 시점이 바뀔 때만 다시 그립니다.</p>
+          <p>Sculta로 회전판의 구멍을 뚫고 검출기 틀과 기어를 만듭니다. 이 삼각형 모형에 Three.js로 금속 재질과 스포트라이트, 보라색 역광, 실내 환경 반사를 설정하고, 선택한 렌더러가 그림자와 함께 그립니다. 밝은 반사는 ACES 톤 매핑으로 화면에 맞추고, 장면이나 시점이 바뀔 때만 다시 그립니다.</p>
           <dl>
             <dt>투시</dt><dd>셰이더가 시선에 비스듬한 면의 윤곽을 강조합니다. 주황색은 결함을 넣을 형상입니다. 이 화면은 위치를 잡기 위한 미리보기이고, X선 계산 결과는 오른쪽 검출기에 나타납니다.</dd>
             <dt>외형</dt><dd>SimReady GLB의 재질과 질감으로 원래 부품을 보여 줍니다. 앰풀의 유리와 액체는 안쪽도 보이도록 투명도를 조정했습니다. 결함은 아래의 복셀 격자에만 적용하므로 원본 모형은 변하지 않습니다.</dd>
             <dt>복원 입체</dt><dd>복원한 값을 3D 텍스처에 담고, 셰이더가 픽셀마다 광선을 따라가며 ‘경계 밝기’를 처음 넘는 곳을 찾습니다. 그 구간을 다섯 번 반으로 나눠 표면 위치를 좁히고, 주변 값의 기울기로 음영을 계산합니다. 높이 슬라이더를 움직이면 그 위가 잘려 내부가 드러납니다.</dd>
           </dl>
+        </div>
+      </section>
+
+      <section>
+        <h3>Silk.NET 렌더러</h3>
+        <div>
+          <p>제목 옆에서 Silk.NET을 고르면 C#으로 만든 렌더러가 같은 장면을 그립니다. 이때만 별도의 .NET 런타임을 포함해 약 3.5 MB를 더 받습니다. 불러오지 못하거나 그리다가 문제가 생기면 Three.js로 돌아옵니다.</p>
+          <p>모형 읽기와 시점 조작은 계속 Three.js가 맡습니다. 빛과 재질, 투시, 복원 입체를 계산하는 셰이더 코드도 Three.js가 완성한 것을 그대로 씁니다. C#은 화면에 보이는 물체를 골라 그릴 순서를 정하고, 그림자 맵을 만든 뒤 Silk.NET으로 WebGL 2를 호출합니다. X선 투영과 복원 계산은 어느 렌더러를 골라도 달라지지 않습니다.</p>
         </div>
       </section>
 
@@ -183,6 +191,7 @@
             <li>결함을 옮기면 원본과 시노그램이 함께 달라지는지</li>
             <li>장수, 각도 범위, 광자 수를 줄이거나 필터를 끄면 오차가 커지는지</li>
             <li>일시정지했다가 이어서 찍어도 같은 결과가 나오는지</li>
+            <li>첫 촬영을 마친 투시 화면을 Three.js와 Silk.NET으로 그렸을 때 픽셀이 거의 같은지(다른 픽셀 0.1% 미만)</li>
           </ul>
         </div>
       </section>
@@ -194,6 +203,8 @@
             <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/src/Voxelizer.cs">src/Voxelizer.cs</a><span>삼각형 복셀화</span></li>
             <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/src/Scanner.cs">src/Scanner.cs</a><span>투영, 필터, 역투영, 오차</span></li>
             <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/stage.js">web/stage.js</a><span>3D 장치와 셰이더</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/silk/Frame.cs">silk/Frame.cs</a><span>Silk.NET으로 그리는 C# 렌더러</span></li>
+            <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/silk/bridge.js">silk/bridge.js</a><span>Three.js 장면을 C#에 전달</span></li>
             <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/specimens.js">web/specimens.js</a><span>시편, 감쇠 계수, Sculta 코드</span></li>
             <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/lab.js">web/lab.js</a><span>.NET과 Sculta 초기화, GLB 로딩</span></li>
             <li><a href="https://github.com/christian289-playground/dotnetwasm-ct/blob/master/web/app.js">web/app.js</a><span>화면 흐름과 조작</span></li>
