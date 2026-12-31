@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createSwitch } from '../silk/switch.js';
 import { part } from './lab.js';
 
 const SPAN = 2.5; // Largest side of the scanned volume in scene units.
@@ -86,6 +87,7 @@ const volumeShader = {
 
 export async function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  const output = createSwitch(renderer);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.localClippingEnabled = true;
@@ -158,6 +160,7 @@ export async function createStage(canvas) {
   let mode = 'xray', dirty = true, frameSize, looks = [];
   const invalidate = () => { dirty = true; };
   controls.addEventListener('change', invalidate);
+  output.mount(document.querySelector('.intro'), invalidate);
 
   function applyMode() {
     for (const { mesh, solid, xray } of looks) {
@@ -284,7 +287,7 @@ export async function createStage(canvas) {
       controls.update();
       if (!dirty) return;
       dirty = false;
-      renderer.render(scene, camera);
+      output.render(scene, camera);
     }
   };
 }
